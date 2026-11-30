@@ -15,9 +15,10 @@ local addonName, ns = ...
 --
 -- Swing gap: next to the time, "(+1.2)" tells how long the seal will still be
 -- up when the next melee swing lands: green if it outlasts the swing, red if it
--- runs out before. The combat log is closed to addons on Forever; the client's
--- native swing timer event (PLAYER_SWING: duration until the next swing, hand)
--- gives the next swing instead.
+-- runs out before. A dot on its left does the same for the swing after it
+-- (N+1). The combat log is closed to addons on Forever; the client's native
+-- swing timer event (PLAYER_SWING: duration until the next swing, hand) gives
+-- the next swing and the swing speed instead.
 
 local DEFAULT_POSITION = { "CENTER", "CENTER", 0, 0 }
 local DEFAULT_SEAL_DURATION = 30
@@ -26,8 +27,9 @@ local DEMO_SPELL_ID = 21084 -- Seal of Righteousness, for the example's icon
 local DEMO_SWING_SPEED = 2.6 -- example swings, so the gap turns red near the end
 
 local MAIN_HAND_SWING = 0 -- swing type of PLAYER_SWING (1 off hand, 2 ranged: assumed)
-local GAP_COLOR_OK = { 0.3, 1, 0.3 }
-local GAP_COLOR_LATE = { 1, 0.3, 0.3 }
+local GAP_COLOR_OK = "|cff4dff4d"
+local GAP_COLOR_LATE = "|cffff4d4d"
+local SWING_DOT = "•"
 
 local SEAL_NAME_PATTERNS = { "^Sceau ", "^Seal of " }
 
@@ -187,22 +189,30 @@ function Tracker:ShowIdle()
     self.bar:ShowTimer(DEMO_DURATION, self.demoStart + DEMO_DURATION)
 end
 
--- Note of the bar: gap between the end of the seal and the next swing. None
--- while no swing is expected (not attacking, out of range: the expected swing
--- time has passed).
+local function Colored(text, ok)
+    return (ok and GAP_COLOR_OK or GAP_COLOR_LATE) .. text .. "|r"
+end
+
+-- Note of the bar: "• (+1.2)", the dot for the swing after the next one, the
+-- gap for the next one. None while no swing is expected (not attacking, out of
+-- range: the expected swing time has passed).
 function Tracker:GetSwingGapNote(expirationTime)
     if not self.settings.swingGap then return end
     local now = GetTime()
-    local nextSwing = self.nextSwing
+    local nextSwing, swingSpeed = self.nextSwing, self.swingSpeed
     if self.demo then
-        local swings = math.floor((now - self.demoStart) / DEMO_SWING_SPEED) + 1
-        nextSwing = self.demoStart + swings * DEMO_SWING_SPEED
+        swingSpeed = DEMO_SWING_SPEED
+        local swings = math.floor((now - self.demoStart) / swingSpeed) + 1
+        nextSwing = self.demoStart + swings * swingSpeed
     end
     if not nextSwing or nextSwing <= now then return end
 
     local gap = expirationTime - nextSwing
-    local color = gap >= 0 and GAP_COLOR_OK or GAP_COLOR_LATE
-    return FormatGap(gap), color[1], color[2], color[3]
+    local note = Colored(FormatGap(gap), gap >= 0)
+    if swingSpeed then
+        note = Colored(SWING_DOT, gap - swingSpeed >= 0) .. " " .. note
+    end
+    return note
 end
 
 function Tracker:OnSwing(duration, swingType)
@@ -210,6 +220,7 @@ function Tracker:OnSwing(duration, swingType)
     if swingType ~= nil and swingType ~= MAIN_HAND_SWING then return end
     if type(duration) ~= "number" or duration <= 0 then return end
     self.nextSwing = GetTime() + duration
+    self.swingSpeed = duration
 end
 
 -- Full resync from the player's auras. No-op while auras are secret: the bar

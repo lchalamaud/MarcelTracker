@@ -14,8 +14,9 @@ local addonName, ns = ...
 -- the bar and the remaining time is only formatted, never compared.
 --
 -- Note: an optional short coloured text left of the time (e.g. "(+1.2)"). Set
--- `bar.noteFunc(expirationTime)`, returning text, r, g, b (or nil for none):
--- it is called with the time text while a readable timer runs.
+-- `bar.noteFunc(expirationTime)`, returning text, r, g, b (or nil for none;
+-- the text may carry its own |c colour codes): it is called with the time text
+-- while a readable timer runs.
 
 local SPARK_TEXTURE = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local TEXT_UPDATE_INTERVAL = 0.1
