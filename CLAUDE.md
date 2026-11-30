@@ -18,6 +18,7 @@ Conséquences pour le code :
 
 - `## Interface: 16001` dans le `.toc` (même valeur que les addons spécifiques Forever installés : ForeverAuras, DBM-Party-Forever, Vendor_Camelot).
 - Lua 5.1 (runtime WoW) : pas de `goto`, pas d'opérateurs bitwise natifs, pas de `//`.
+- Restrictions « Midnight » : auras secrètes en combat (`C_Secrets.ShouldAurasBeSecret`, `issecretvalue`) et **combat log fermé aux addons** (pas de `COMBAT_LOG_EVENT_UNFILTERED`). Le swing timer natif (CVar `showSwingTimer`) expose l'événement `PLAYER_SWING` (durée jusqu'au prochain coup, type : 0 = main droite, observé en jeu ; 1 et 2 supposés main gauche et distance) et `C_SwingTimer`.
 - API de type Classic : vérifier qu'une fonction existe avant de l'utiliser. Pour les API déplacées dans `C_*`, prévoir un fallback (ex. `(C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)`).
 
 ## Structure
@@ -25,7 +26,7 @@ Conséquences pour le code :
 - `MarcelTracker.toc` : métadonnées et liste des fichiers chargés, dans l'ordre. Tout nouveau fichier `.lua` doit y être ajouté.
 - `MarcelTracker.lua` : point d'entrée (frame d'événements, `ADDON_LOADED`, slash commands).
 - `Casts.lua` : aides partagées sur les sorts lancés par le joueur (`ns.CastReachesPlayer` : le sort atteint-il le joueur ?), pour suivre les buffs en combat quand les auras sont secrètes.
-- `Widgets/TimerBar.lua` : barre de durée réutilisable. Elle lit son apparence dans une table de réglages (`ns.TimerBarDefaults`) et la réapplique avec `bar:ApplySettings()`.
+- `Widgets/TimerBar.lua` : barre de durée réutilisable. Elle lit son apparence dans une table de réglages (`ns.TimerBarDefaults`) et la réapplique avec `bar:ApplySettings()`. Une note colorée optionnelle s'affiche à gauche du temps (`bar.noteFunc(expirationTime)` → texte, r, g, b), ex. l'écart sceau / prochaine auto-attaque.
 - `Widgets/AlertIcon.lua` : icône d'alerte réutilisable (icône + texte centré, animation de secousse), pour signaler quelque chose qui manque. Réglages dans `ns.AlertIconDefaults`, réappliqués avec `icon:ApplySettings()`.
 - `Widgets/BuffIcon.lua` : icône d'un buff présent, avec le temps restant au centre et un balayage circulaire qui efface l'icône au fil du temps (cadre Cooldown dont la texture de balayage est l'icône elle-même ; la partie écoulée reste visible en « fantôme » selon `ghostAlpha`). Réglages dans `ns.BuffIconDefaults`. Toujours membre d'un groupe.
 - `Widgets/IconGroup.lua` : groupe d'icônes affichées côte à côte (rangée centrée sur une position unique, déplaçable). Sert de base aux zones. Chargé avant `AlertIcon.lua`.

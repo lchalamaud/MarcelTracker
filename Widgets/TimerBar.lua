@@ -12,6 +12,10 @@ local addonName, ns = ...
 -- arithmetic from addon code, so if the client offers a native duration object
 -- (C_UnitAuras.GetAuraDuration + StatusBar:SetTimerDuration) the engine drives
 -- the bar and the remaining time is only formatted, never compared.
+--
+-- Note: an optional short coloured text left of the time (e.g. "(+1.2)"). Set
+-- `bar.noteFunc(expirationTime)`, returning text, r, g, b (or nil for none):
+-- it is called with the time text while a readable timer runs.
 
 local SPARK_TEXTURE = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local TEXT_UPDATE_INTERVAL = 0.1
@@ -227,6 +231,7 @@ local function OnUpdate(frame, elapsed)
     if self.textElapsed >= TEXT_UPDATE_INTERVAL then
         self.textElapsed = 0
         self.timeText:SetText(FormatRemaining(remaining))
+        if not self.durationObj then self:UpdateNote() end
     end
 end
 
@@ -309,6 +314,10 @@ function ns.CreateTimerBar(settings)
         scale:SetSmoothing("IN_OUT")
         self.pulse = pulse
     end
+
+    local noteText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    noteText:SetJustifyH("RIGHT")
+    self.noteText = noteText
 
     local label = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetWordWrap(false)
@@ -394,7 +403,7 @@ function TimerBar:ApplySettings()
         -- drop shadow is removed with it, or the two add up into a thick edge.
         local flags = s.textOutline and "OUTLINE" or self.fontFlags
         local shadowAlpha = s.textOutline and 0 or 1
-        for _, text in ipairs({ label, timeText }) do
+        for _, text in ipairs({ label, timeText, self.noteText }) do
             text:SetFont(self.fontFile, s.fontSize, flags)
             text:SetShadowColor(0, 0, 0, shadowAlpha)
         end
@@ -402,12 +411,45 @@ function TimerBar:ApplySettings()
     timeText:SetShown(s.showTime)
     label:SetShown(s.showLabel)
     label:SetJustifyH(s.labelAlign)
+    self:LayoutTexts()
+end
+
+-- Right to left: time, note, then the label filling what is left.
+function TimerBar:LayoutTexts()
+    local s, label, noteText = self.settings, self.label, self.noteText
+    noteText:ClearAllPoints()
+    if s.showTime then
+        noteText:SetPoint("RIGHT", self.timeText, "LEFT", -3, 0)
+    else
+        noteText:SetPoint("RIGHT", -4, 0)
+    end
     label:ClearAllPoints()
     label:SetPoint("LEFT", 4, 0)
-    if s.showTime then
-        label:SetPoint("RIGHT", timeText, "LEFT", -4, 0)
+    if self.hasNote then
+        label:SetPoint("RIGHT", noteText, "LEFT", -4, 0)
+    elseif s.showTime then
+        label:SetPoint("RIGHT", self.timeText, "LEFT", -4, 0)
     else
         label:SetPoint("RIGHT", -4, 0)
+    end
+end
+
+-- `text` nil or empty removes the note.
+function TimerBar:SetNote(text, r, g, b)
+    local hasNote = text ~= nil and text ~= ""
+    self.noteText:SetText(hasNote and text or "")
+    if hasNote then self.noteText:SetTextColor(r or 1, g or 1, b or 1) end
+    if hasNote ~= self.hasNote then
+        self.hasNote = hasNote
+        self:LayoutTexts()
+    end
+end
+
+function TimerBar:UpdateNote()
+    if self.noteFunc and self.expirationTime then
+        self:SetNote(self.noteFunc(self.expirationTime))
+    else
+        self:SetNote(nil)
     end
 end
 
@@ -444,6 +486,7 @@ end
 
 function TimerBar:StopAnimation()
     self:SetPulsing(false)
+    self:SetNote(nil)
     if self.durationObj and self.bar.ClearTimerDuration then
         self.bar:ClearTimerDuration()
     end
