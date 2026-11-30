@@ -13,16 +13,29 @@ local addonName, ns = ...
 -- (C_UnitAuras.GetAuraDuration + StatusBar:SetTimerDuration) the engine drives
 -- the bar and the remaining time is only formatted, never compared.
 --
--- Note: optional short texts left of the time, coloured with |c codes. Set
--- `bar.noteFunc(expirationTime)`, returning `note, mark` (each nil for none):
--- the note (e.g. "(+1.2)") is smaller and close to the time, the mark (e.g. a
--- dot) at normal size on its left. Called with the time text while a readable
--- timer runs.
+-- Note and mark, left of the time (design/swing.html, variant B): the note is
+-- a short number in a dark chip (e.g. "+1.2"), the mark a small glowing dot on
+-- its left. Set `bar.noteFunc(expirationTime)`, returning
+-- `text, textColor, markColor` (colours as { r, g, b }; nil for none). It is
+-- called with the time text while a readable timer runs.
 
 local SPARK_TEXTURE = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local TEXT_UPDATE_INTERVAL = 0.1
 local OUTLINE = 1 -- black line around the bar, when it has no border
-local NOTE_SCALE = 0.8 -- font size of the note, relative to the other texts
+local MEDIA = "Interface\\AddOns\\" .. addonName .. "\\Media\\"
+
+-- Sizes relative to the font size of the bar (see design/swing.html)
+local TEXT_GAP = 0.3       -- between the texts on the right
+local NOTE_SCALE = 0.78    -- font of the note
+local CHIP_PAD_X = 0.4     -- chip padding, relative to the note's font
+local CHIP_PAD_Y = 0.2
+local CHIP_RADIUS = 0.5
+local CHIP_TEXTURE = MEDIA .. "Chip.tga"
+local CHIP_SLICE = 0.25    -- the texture's corner radius is a quarter of it
+local PIP_DISC = 0.4       -- diameter of the dot
+local PIP_TEXTURE = MEDIA .. "Pip.tga"
+local PIP_TEXTURE_RATIO = 32 / 12 -- texture size / disc diameter (glow around)
+local PIP_ALPHA = 0.85
 
 -- Heartbeat of the time text when the timer is about to run out: it grows
 -- then shrinks back, continuously, and turns orange to stand out.
@@ -47,7 +60,6 @@ local TEXTURES = {
 -- Textures shipped with the addon: the designs of design/, converted by
 -- tools/generate_textures.py. They carry their own colours (paladin pink), so they are drawn untinted and the colour settings
 -- do not apply to them.
-local MEDIA = "Interface\\AddOns\\" .. addonName .. "\\Media\\"
 local COLORED_TEXTURES = {
     incantation = MEDIA .. "Incantation.tga",
     lumiere = MEDIA .. "Lumiere.tga",
@@ -318,8 +330,25 @@ function ns.CreateTimerBar(settings)
         self.pulse = pulse
     end
 
-    self.noteText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    self.markText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    -- Note chip: its background sits on a frame of its own, below the layer
+    -- holding the note and the mark (a child frame is drawn over its parent's
+    -- regions whatever their draw layer).
+    local chip = CreateFrame("Frame", nil, bar)
+    chip:Hide()
+    self.chip = chip
+    self.setChipCorner = ns.CreateNineSlice(chip, CHIP_TEXTURE, CHIP_SLICE, 4, true, "BACKGROUND")
+
+    local noteLayer = CreateFrame("Frame", nil, bar)
+    noteLayer:SetAllPoints()
+    noteLayer:SetFrameLevel(chip:GetFrameLevel() + 1)
+    self.noteText = noteLayer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    self.noteText:SetShadowColor(0, 0, 0, 0)
+
+    local pip = noteLayer:CreateTexture(nil, "ARTWORK")
+    pip:SetTexture(PIP_TEXTURE)
+    pip:SetAlpha(PIP_ALPHA)
+    pip:Hide()
+    self.pip = pip
 
     local label = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetWordWrap(false)
@@ -405,11 +434,12 @@ function TimerBar:ApplySettings()
         -- drop shadow is removed with it, or the two add up into a thick edge.
         local flags = s.textOutline and "OUTLINE" or self.fontFlags
         local shadowAlpha = s.textOutline and 0 or 1
-        local noteSize = math.max(6, math.floor(s.fontSize * NOTE_SCALE + 0.5))
-        for _, text in ipairs({ label, timeText, self.markText, self.noteText }) do
-            text:SetFont(self.fontFile, text == self.noteText and noteSize or s.fontSize, flags)
+        for _, text in ipairs({ label, timeText }) do
+            text:SetFont(self.fontFile, s.fontSize, flags)
             text:SetShadowColor(0, 0, 0, shadowAlpha)
         end
+        -- On its dark chip, the note needs no outline
+        self.noteText:SetFont(self.fontFile, math.max(6, math.floor(s.fontSize * NOTE_SCALE + 0.5)), self.fontFlags)
     end
     timeText:SetShown(s.showTime)
     label:SetShown(s.showLabel)
@@ -417,40 +447,60 @@ function TimerBar:ApplySettings()
     self:LayoutTexts()
 end
 
--- Anchors `text` left of `anchor` (or at the right edge of the bar).
-local function PlaceLeftOf(text, anchor, gap)
-    text:ClearAllPoints()
-    if anchor then
-        text:SetPoint("RIGHT", anchor, "LEFT", -gap, 0)
-    else
-        text:SetPoint("RIGHT", -4, 0)
-    end
-end
-
--- Right to left: time, note (close to the time), mark, then the label filling
--- what is left. Empty texts are skipped.
+-- Right to left: time, note in its chip, mark, then the label filling what is
+-- left. Absent elements are skipped. Each element's right edge is placed
+-- `offset` left of the previous anchor point.
 function TimerBar:LayoutTexts()
-    local anchor = self.settings.showTime and self.timeText or nil
+    local s = self.settings
+    local gap = math.max(3, s.fontSize * TEXT_GAP)
+    local noteSize = s.fontSize * NOTE_SCALE
+    local padX, padY = noteSize * CHIP_PAD_X, noteSize * CHIP_PAD_Y
+    local disc = math.max(3, s.fontSize * PIP_DISC)
+    local pipSize = disc * PIP_TEXTURE_RATIO
+    local glow = (pipSize - disc) / 2 -- texture beyond the disc, on each side
+
+    local anchor, point, offset = self.bar, "RIGHT", 4
+    if s.showTime then anchor, point, offset = self.timeText, "LEFT", gap end
+
+    local chip, noteText, pip = self.chip, self.noteText, self.pip
     if self.hasNote then
-        PlaceLeftOf(self.noteText, anchor, 1)
-        anchor = self.noteText
+        noteText:ClearAllPoints()
+        noteText:SetPoint("RIGHT", anchor, point, -(offset + padX), 0)
+        chip:ClearAllPoints()
+        chip:SetPoint("TOPLEFT", noteText, "TOPLEFT", -padX, padY)
+        chip:SetPoint("BOTTOMRIGHT", noteText, "BOTTOMRIGHT", padX, -padY)
+        self.setChipCorner(noteSize * CHIP_RADIUS)
+        anchor, point, offset = noteText, "LEFT", padX + gap
     end
     if self.hasMark then
-        PlaceLeftOf(self.markText, anchor, 3)
-        anchor = self.markText
+        pip:SetSize(pipSize, pipSize)
+        pip:ClearAllPoints()
+        pip:SetPoint("RIGHT", anchor, point, -(offset - glow), 0)
+        anchor, point, offset = pip, "LEFT", gap - glow
     end
-    PlaceLeftOf(self.label, anchor, 4)
-    self.label:SetPoint("LEFT", 4, 0)
+
+    local label = self.label
+    label:ClearAllPoints()
+    label:SetPoint("LEFT", 4, 0)
+    label:SetPoint("RIGHT", anchor, point, -offset, 0)
 end
 
--- nil or empty removes a text.
-function TimerBar:SetNote(note, mark)
-    local hasNote = note ~= nil and note ~= ""
-    local hasMark = mark ~= nil and mark ~= ""
-    self.noteText:SetText(note or "")
-    self.markText:SetText(mark or "")
+-- Colours are { r, g, b }; a nil or empty text removes the note, a nil
+-- colour the mark.
+function TimerBar:SetNote(text, textColor, markColor)
+    local hasNote = text ~= nil and text ~= ""
+    local hasMark = markColor ~= nil
+    self.noteText:SetText(hasNote and text or "")
+    if hasNote and textColor then
+        self.noteText:SetTextColor(textColor[1], textColor[2], textColor[3])
+    end
+    if hasMark then
+        self.pip:SetVertexColor(markColor[1], markColor[2], markColor[3])
+    end
     if hasNote ~= self.hasNote or hasMark ~= self.hasMark then
         self.hasNote, self.hasMark = hasNote, hasMark
+        self.chip:SetShown(hasNote)
+        self.pip:SetShown(hasMark)
         self:LayoutTexts()
     end
 end

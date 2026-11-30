@@ -8,12 +8,13 @@ local addonName, ns = ...
 --   slice       size of a corner slice, as a fraction of the texture
 --   cornerSize  size of a corner slice on screen (can be changed later)
 --   hasCentre   false to leave the centre empty (a border)
+--   layer       draw layer of the pieces (default "OVERLAY")
 --
 -- Returns a function(size) that resizes the corners, hence the edges.
-function ns.CreateNineSlice(frame, texture, slice, cornerSize, hasCentre)
+function ns.CreateNineSlice(frame, texture, slice, cornerSize, hasCentre, layer)
     local a, b = slice, 1 - slice
     local function Piece(left, right, top, bottom)
-        local piece = frame:CreateTexture(nil, "OVERLAY")
+        local piece = frame:CreateTexture(nil, layer or "OVERLAY")
         piece:SetTexture(texture)
         piece:SetTexCoord(left, right, top, bottom)
         return piece

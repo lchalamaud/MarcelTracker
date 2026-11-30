@@ -13,10 +13,10 @@ local addonName, ns = ...
 --     casting a seal starts a timer with the remembered duration (on Forever,
 --     Judgement does not consume the seal). Leaving combat resyncs from the auras.
 --
--- Swing gap: next to the time, "(+1.2)" tells how long the seal will still be
--- up when the next melee swing lands: green if it outlasts the swing, red if it
--- runs out before. A dot on its left does the same for the swing after it
--- (N+1). The combat log is closed to addons on Forever; the client's native
+-- Swing gap: next to the time, "+1.2" (in a dark chip) tells how long the seal
+-- will still be up when the next melee swing lands: green if it outlasts the
+-- swing, red if it runs out before. A small glowing dot on its left does the
+-- same for the swing after it (N+1). The combat log is closed to addons on Forever; the client's native
 -- swing timer event (PLAYER_SWING: duration until the next swing, hand) gives
 -- the next swing and the swing speed instead.
 
@@ -27,9 +27,8 @@ local DEMO_SPELL_ID = 21084 -- Seal of Righteousness, for the example's icon
 local DEMO_SWING_SPEED = 2.6 -- example swings, so the gap turns red near the end
 
 local MAIN_HAND_SWING = 0 -- swing type of PLAYER_SWING (1 off hand, 2 ranged: assumed)
-local GAP_COLOR_OK = "|cff4dff4d"
-local GAP_COLOR_LATE = "|cffff4d4d"
-local SWING_DOT = "•"
+local GAP_COLOR_OK = { 0.3, 1, 0.3 }
+local GAP_COLOR_LATE = { 1, 0.3, 0.3 }
 
 local SEAL_NAME_PATTERNS = { "^Sceau ", "^Seal of " }
 
@@ -64,9 +63,9 @@ local function FormatGap(gap)
     local sign = gap < 0 and "-" or "+"
     local size = math.abs(gap)
     if size >= 10 then
-        return string.format("(%s%d)", sign, math.floor(size))
+        return string.format("%s%d", sign, math.floor(size))
     end
-    return string.format("(%s%.1f)", sign, size)
+    return string.format("%s%.1f", sign, size)
 end
 
 local function GetSpellNameAndIcon(spellID)
@@ -189,12 +188,12 @@ function Tracker:ShowIdle()
     self.bar:ShowTimer(DEMO_DURATION, self.demoStart + DEMO_DURATION)
 end
 
-local function Colored(text, ok)
-    return (ok and GAP_COLOR_OK or GAP_COLOR_LATE) .. text .. "|r"
+local function GapColor(gap)
+    return gap >= 0 and GAP_COLOR_OK or GAP_COLOR_LATE
 end
 
--- Note and mark of the bar: the gap "(+1.2)" for the next swing, and a dot
--- for the one after it. None while no swing is expected (not attacking, out
+-- Note and mark of the bar: the gap "+1.2" for the next swing, and a dot for
+-- the one after it. None while no swing is expected (not attacking, out
 -- of range: the expected swing time has passed).
 function Tracker:GetSwingGapNote(expirationTime)
     if not self.settings.swingGap then return end
@@ -208,8 +207,8 @@ function Tracker:GetSwingGapNote(expirationTime)
     if not nextSwing or nextSwing <= now then return end
 
     local gap = expirationTime - nextSwing
-    local mark = swingSpeed and Colored(SWING_DOT, gap - swingSpeed >= 0)
-    return Colored(FormatGap(gap), gap >= 0), mark
+    local markColor = swingSpeed and GapColor(gap - swingSpeed)
+    return FormatGap(gap), GapColor(gap), markColor
 end
 
 function Tracker:OnSwing(duration, swingType)
