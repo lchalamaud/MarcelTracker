@@ -13,14 +13,16 @@ local addonName, ns = ...
 -- (C_UnitAuras.GetAuraDuration + StatusBar:SetTimerDuration) the engine drives
 -- the bar and the remaining time is only formatted, never compared.
 --
--- Note: an optional short coloured text left of the time (e.g. "(+1.2)"). Set
--- `bar.noteFunc(expirationTime)`, returning text, r, g, b (or nil for none;
--- the text may carry its own |c colour codes): it is called with the time text
--- while a readable timer runs.
+-- Note: optional short texts left of the time, coloured with |c codes. Set
+-- `bar.noteFunc(expirationTime)`, returning `note, mark` (each nil for none):
+-- the note (e.g. "(+1.2)") is smaller and close to the time, the mark (e.g. a
+-- dot) at normal size on its left. Called with the time text while a readable
+-- timer runs.
 
 local SPARK_TEXTURE = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local TEXT_UPDATE_INTERVAL = 0.1
 local OUTLINE = 1 -- black line around the bar, when it has no border
+local NOTE_SCALE = 0.8 -- font size of the note, relative to the other texts
 
 -- Heartbeat of the time text when the timer is about to run out: it grows
 -- then shrinks back, continuously, and turns orange to stand out.
@@ -316,9 +318,8 @@ function ns.CreateTimerBar(settings)
         self.pulse = pulse
     end
 
-    local noteText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    noteText:SetJustifyH("RIGHT")
-    self.noteText = noteText
+    self.noteText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    self.markText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 
     local label = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetWordWrap(false)
@@ -404,8 +405,9 @@ function TimerBar:ApplySettings()
         -- drop shadow is removed with it, or the two add up into a thick edge.
         local flags = s.textOutline and "OUTLINE" or self.fontFlags
         local shadowAlpha = s.textOutline and 0 or 1
-        for _, text in ipairs({ label, timeText, self.noteText }) do
-            text:SetFont(self.fontFile, s.fontSize, flags)
+        local noteSize = math.max(6, math.floor(s.fontSize * NOTE_SCALE + 0.5))
+        for _, text in ipairs({ label, timeText, self.markText, self.noteText }) do
+            text:SetFont(self.fontFile, text == self.noteText and noteSize or s.fontSize, flags)
             text:SetShadowColor(0, 0, 0, shadowAlpha)
         end
     end
@@ -415,33 +417,40 @@ function TimerBar:ApplySettings()
     self:LayoutTexts()
 end
 
--- Right to left: time, note, then the label filling what is left.
-function TimerBar:LayoutTexts()
-    local s, label, noteText = self.settings, self.label, self.noteText
-    noteText:ClearAllPoints()
-    if s.showTime then
-        noteText:SetPoint("RIGHT", self.timeText, "LEFT", -3, 0)
+-- Anchors `text` left of `anchor` (or at the right edge of the bar).
+local function PlaceLeftOf(text, anchor, gap)
+    text:ClearAllPoints()
+    if anchor then
+        text:SetPoint("RIGHT", anchor, "LEFT", -gap, 0)
     else
-        noteText:SetPoint("RIGHT", -4, 0)
-    end
-    label:ClearAllPoints()
-    label:SetPoint("LEFT", 4, 0)
-    if self.hasNote then
-        label:SetPoint("RIGHT", noteText, "LEFT", -4, 0)
-    elseif s.showTime then
-        label:SetPoint("RIGHT", self.timeText, "LEFT", -4, 0)
-    else
-        label:SetPoint("RIGHT", -4, 0)
+        text:SetPoint("RIGHT", -4, 0)
     end
 end
 
--- `text` nil or empty removes the note.
-function TimerBar:SetNote(text, r, g, b)
-    local hasNote = text ~= nil and text ~= ""
-    self.noteText:SetText(hasNote and text or "")
-    if hasNote then self.noteText:SetTextColor(r or 1, g or 1, b or 1) end
-    if hasNote ~= self.hasNote then
-        self.hasNote = hasNote
+-- Right to left: time, note (close to the time), mark, then the label filling
+-- what is left. Empty texts are skipped.
+function TimerBar:LayoutTexts()
+    local anchor = self.settings.showTime and self.timeText or nil
+    if self.hasNote then
+        PlaceLeftOf(self.noteText, anchor, 1)
+        anchor = self.noteText
+    end
+    if self.hasMark then
+        PlaceLeftOf(self.markText, anchor, 3)
+        anchor = self.markText
+    end
+    PlaceLeftOf(self.label, anchor, 4)
+    self.label:SetPoint("LEFT", 4, 0)
+end
+
+-- nil or empty removes a text.
+function TimerBar:SetNote(note, mark)
+    local hasNote = note ~= nil and note ~= ""
+    local hasMark = mark ~= nil and mark ~= ""
+    self.noteText:SetText(note or "")
+    self.markText:SetText(mark or "")
+    if hasNote ~= self.hasNote or hasMark ~= self.hasMark then
+        self.hasNote, self.hasMark = hasNote, hasMark
         self:LayoutTexts()
     end
 end

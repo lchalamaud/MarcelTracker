@@ -193,9 +193,9 @@ local function Colored(text, ok)
     return (ok and GAP_COLOR_OK or GAP_COLOR_LATE) .. text .. "|r"
 end
 
--- Note of the bar: "• (+1.2)", the dot for the swing after the next one, the
--- gap for the next one. None while no swing is expected (not attacking, out of
--- range: the expected swing time has passed).
+-- Note and mark of the bar: the gap "(+1.2)" for the next swing, and a dot
+-- for the one after it. None while no swing is expected (not attacking, out
+-- of range: the expected swing time has passed).
 function Tracker:GetSwingGapNote(expirationTime)
     if not self.settings.swingGap then return end
     local now = GetTime()
@@ -208,11 +208,8 @@ function Tracker:GetSwingGapNote(expirationTime)
     if not nextSwing or nextSwing <= now then return end
 
     local gap = expirationTime - nextSwing
-    local note = Colored(FormatGap(gap), gap >= 0)
-    if swingSpeed then
-        note = Colored(SWING_DOT, gap - swingSpeed >= 0) .. " " .. note
-    end
-    return note
+    local mark = swingSpeed and Colored(SWING_DOT, gap - swingSpeed >= 0)
+    return Colored(FormatGap(gap), gap >= 0), mark
 end
 
 function Tracker:OnSwing(duration, swingType)
