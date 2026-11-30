@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Écart d'auto-attaque</title>
+<style>
+  :root { color-scheme: dark; --ok: #4dff4d; --late: #ff4d4d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 16px 60px; background: #14110f; color: #e8dfd2;
+         font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; color: #f8c4dc; }
+  h2 { font-size: 17px; margin: 0; color: #f58cba; }
+  p { margin: 4px 0 0; color: #b5a999; }
+  .intro { margin-bottom: 26px; }
+  .card { border: 1px solid #3a302a; border-radius: 8px; background: #1c1815; margin-bottom: 22px; overflow: hidden; }
+  .card header { padding: 14px 18px 12px; }
+  .scene { padding: 20px 18px 22px; display: grid; gap: 16px;
+    background:
+      radial-gradient(ellipse at 20% 30%, rgba(92,110,70,.55), transparent 60%),
+      radial-gradient(ellipse at 80% 70%, rgba(70,84,104,.5), transparent 55%),
+      linear-gradient(160deg, #3b3a2c, #23262b 60%, #2f2620); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; }
+  .caption { width: 100%; font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+             color: rgba(255,255,255,.55); margin-bottom: -6px; }
+
+  .tracker { --h: 22px; --w: 220px; --b: 8px; --o: 3px; display: flex; gap: calc(var(--o) + 2px); }
+  .tracker.big { --h: 44px; --w: min(440px, 100vw - 136px); --b: 16px; --o: 6px; }
+  .icon, .bar { position: relative; height: var(--h); flex: none; }
+  .icon { width: var(--h); background: radial-gradient(circle at 50% 40%, #7a2f55, #2a0f1e); }
+  .icon svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .bar { width: var(--w); }
+  .bg, .fill { position: absolute; inset: 0; background-size: var(--w) 100%; background-repeat: no-repeat; }
+  .bg { filter: brightness(.25) saturate(.8); opacity: .9; }
+  .fill { right: auto; }
+  .spark { position: absolute; top: 50%; right: 0; width: calc(var(--h) * .9); height: 230%;
+    transform: translate(50%, -50%); mix-blend-mode: screen;
+    background: radial-gradient(ellipse 50% 50% at center, rgba(255,246,226,.95), rgba(255,170,210,.5) 35%, transparent 70%); }
+  .frame { position: absolute; inset: calc(var(--o) * -1); border: var(--b) solid transparent;
+    border-image-slice: 20; border-image-repeat: stretch; pointer-events: none; z-index: 3; }
+
+  /* Texts: right to left, like LayoutTexts() */
+  .texts { position: absolute; inset: 0; display: flex; align-items: center;
+    padding: 0 calc(var(--h) * .22) 0 calc(var(--h) * .18); gap: calc(var(--h) * .14); z-index: 2;
+    font-family: "Friz Quadrata TT", "Friz Quadrata", "Palatino Linotype", Palatino, Georgia, serif;
+    font-size: calc(var(--h) * .5); color: #fff; white-space: nowrap;
+    text-shadow: 1px 1px 0 #000, 0 0 3px rgba(0,0,0,.9); }
+  .label { flex: 1; text-align: center; overflow: hidden; }
+  .time { font-variant-numeric: tabular-nums; }
+  .ok { --c: var(--ok); } .late { --c: var(--late); }
+  .num { color: var(--c); font-variant-numeric: tabular-nums; }
+  .small { font-size: .8em; }
+
+  /* A: current in-game rendering */
+  .a .dot { color: var(--c); }
+
+  /* B: number in a dark chip, tiny glowing dot */
+  .chip { font-size: .78em; line-height: 1; padding: .2em .4em .22em; border-radius: .5em;
+    background: rgba(10,4,8,.72); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12);
+    text-shadow: none; }
+  .pip { width: calc(var(--h) * .2); height: calc(var(--h) * .2); border-radius: 50%; flex: none;
+    background: var(--c); box-shadow: 0 0 0 1px rgba(0,0,0,.85), 0 0 calc(var(--h) * .18) var(--c); opacity: .85; }
+
+  /* C: dot before the label, number without brackets and a separator */
+  .c .label { text-align: left; display: flex; align-items: center; gap: calc(var(--h) * .16); justify-content: center; }
+  .sep { width: 1px; align-self: stretch; margin: 22% 0; background: rgba(255,255,255,.35); box-shadow: 1px 0 0 rgba(0,0,0,.6); }
+
+  /* D: dot as a gem on the icon corner */
+  .gem { position: absolute; right: calc(var(--h) * -.12); bottom: calc(var(--h) * -.12);
+    width: calc(var(--h) * .36); height: calc(var(--h) * .36); border-radius: 50%; z-index: 4;
+    background: radial-gradient(circle at 35% 30%, #fff 0 12%, var(--c) 45%, color-mix(in srgb, var(--c) 45%, #000));
+    box-shadow: 0 0 0 1px #2a1808, 0 0 0 calc(var(--h) * .05) #e8bf6a, 0 0 0 calc(var(--h) * .05 + 1px) #2a1808; }
+
+  /* E: dot as a lit edge along the bottom of the bar */
+  .edge { position: absolute; left: 0; right: 0; bottom: calc(var(--b) * .5 - var(--o)); height: max(2px, calc(var(--h) * .09)); z-index: 4;
+    background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent);
+    opacity: .8; box-shadow: 0 0 calc(var(--h) * .2) var(--c); }
+</style>
+</head>
+<body>
+<main>
+  <div class="intro">
+    <h1>Écart d'auto-attaque — propositions</h1>
+    <p>Le chiffre (écart entre la fin du sceau et le prochain coup) est l'info principale ; le point (coup suivant) est secondaire.
+       Chaque ligne montre les deux états : vert puis rouge, barre pleine (texte sur le rose) et barre presque vide (texte sur le fond sombre).
+       Deux textures : Courant sacré (la plus claire) et Astral. Variante retenue : B · Pastille.</p>
+    <p><a href="index.html" style="color:#f58cba">← Textures de la barre</a></p>
+  </div>
+  <div id="variants"></div>
+</main>
+<script>
+const ICON = `<svg viewBox="0 0 32 32" aria-hidden="true">
+  <circle cx="16" cy="15" r="11" fill="none" stroke="#f8d98a" stroke-opacity=".35" stroke-width="1.5"/>
+  <rect x="8" y="6" width="16" height="9" rx="1.5" fill="#f6d27a" stroke="#6b4312" stroke-width="1"/>
+  <rect x="14.2" y="15" width="3.6" height="12" fill="#c9974a" stroke="#6b4312" stroke-width="1"/>
+  <rect x="10.5" y="8.2" width="11" height="1.6" fill="#fff6d6" opacity=".8"/></svg>`;
+
+// Each variant returns { texts, icon, bar } extras for a state
+const VARIANTS = [
+  { id: "a", name: "A · Actuel",
+    text: "Ce qui est en jeu aujourd'hui : point à taille normale, puis « (+1.2) » en plus petit collé au temps. Le rouge se lit mal sur le rose clair.",
+    texts: (n, d) => `<span class="label">Sceau de piété</span><span class="dot ${d}">•</span><span class="num small ${n.cls}">(${n.txt})</span>` },
+  { id: "b", name: "B · Pastille",
+    text: "Le chiffre dans une petite pastille sombre : rouge et vert restent lisibles sur n'importe quelle texture. Le point devient une petite lueur discrète à sa gauche.",
+    texts: (n, d) => `<span class="label">Sceau de piété</span><span class="pip ${d}"></span><span class="num chip ${n.cls}">${n.txt}</span>` },
+  { id: "c", name: "C · Point devant le nom",
+    text: "Le point passe à gauche du nom (lueur discrète), le chiffre sans parenthèses, séparé du temps par un filet. Le côté droit reste sobre.",
+    texts: (n, d) => `<span class="label"><span class="pip ${d}"></span>Sceau de piété</span><span class="num ${n.cls}">${n.txt}</span><span class="sep"></span>` },
+  { id: "d", name: "D · Gemme sur l'icône",
+    text: "Le point devient une petite gemme sertie d'or dans le coin de l'icône : hors du texte, visible d'un coup d'œil. Chiffre en pastille comme en B.",
+    texts: (n) => `<span class="label">Sceau de piété</span><span class="num chip ${n.cls}">${n.txt}</span>`,
+    icon: d => `<span class="gem ${d}"></span>` },
+  { id: "e", name: "E · Liseré",
+    text: "Le point devient un liseré lumineux vert ou rouge le long du bas de la barre : très secondaire, perçu en vision périphérique. Chiffre en pastille.",
+    texts: (n) => `<span class="label">Sceau de piété</span><span class="num chip ${n.cls}">${n.txt}</span>`,
+    bar: d => `<span class="edge ${d}"></span>` },
+];
+
+const TEXTURES = [ { id: "courant", frame: "or" }, { id: "astral", frame: "acier" } ];
+const STATES = [
+  { n: { txt: "+1.2", cls: "ok" }, d: "ok", ratio: 0.92, time: "14" },
+  { n: { txt: "-0.4", cls: "late" }, d: "late", ratio: 0.12, time: "1.8" },
+  { n: { txt: "+0.6", cls: "ok" }, d: "late", ratio: 0.55, time: "8.3" },
+];
+
+function tracker(v, tex, s, big) {
+  const fill = `url(fill-${tex.id}.png)`;
+  const frame = `border-image-source:url(frame-${tex.frame}.png)`;
+  const texts = v.id === "a" ? v.texts(s.n, s.d) : v.texts(s.n, s.d);
+  return `<div class="tracker ${v.id}${big ? " big" : ""}">
+    <div class="icon">${ICON}<div class="frame" style="${frame}"></div>${v.icon ? v.icon(s.d) : ""}</div>
+    <div class="bar">
+      <div class="bg" style="background-image:${fill}"></div>
+      <div class="fill" style="background-image:${fill};width:${s.ratio * 100}%"><div class="spark"></div></div>
+      ${v.bar ? v.bar(s.d) : ""}
+      <div class="texts">${texts}<span class="time">${s.time}</span></div>
+      <div class="frame" style="${frame}"></div>
+    </div></div>`;
+}
+
+document.getElementById("variants").innerHTML = VARIANTS.map(v => `
+  <section class="card">
+    <header><h2>${v.name}</h2><p>${v.text}</p></header>
+    <div class="scene">
+      <div class="row"><div class="caption">Agrandie — vert / rouge</div>${tracker(v, TEXTURES[0], STATES[0], true)}${tracker(v, TEXTURES[0], STATES[1], true)}</div>
+      ${TEXTURES.map(t => `<div class="row"><div class="caption">Taille réelle — ${t.id === "courant" ? "Courant sacré" : "Astral"}</div>
+        ${STATES.map(s => tracker(v, t, s, false)).join("")}</div>`).join("")}
+    </div>
+  </section>`).join("");
+</script>
+</body>
+</html>

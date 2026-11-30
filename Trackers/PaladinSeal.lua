@@ -12,11 +12,23 @@ local addonName, ns = ...
 --     by the player's own casts instead (UNIT_SPELLCAST_SUCCEEDED, readable):
 --     casting a seal starts a timer with the remembered duration (on Forever,
 --     Judgement does not consume the seal). Leaving combat resyncs from the auras.
+--
+-- Swing gap: next to the time, "+1.2" (in a dark chip) tells how long the seal
+-- will still be up when the next melee swing lands: green if it outlasts the
+-- swing, red if it runs out before. A small glowing dot on its left does the
+-- same for the swing after it (N+1). The combat log is closed to addons on Forever; the client's native
+-- swing timer event (PLAYER_SWING: duration until the next swing, hand) gives
+-- the next swing and the swing speed instead.
 
 local DEFAULT_POSITION = { "CENTER", "CENTER", 0, 0 }
 local DEFAULT_SEAL_DURATION = 30
 local DEMO_DURATION = 10 -- length of one loop of the example bar
 local DEMO_SPELL_ID = 21084 -- Seal of Righteousness, for the example's icon
+local DEMO_SWING_SPEED = 2.6 -- example swings, so the gap turns red near the end
+
+local MAIN_HAND_SWING = 0 -- swing type of PLAYER_SWING (1 off hand, 2 ranged: assumed)
+local GAP_COLOR_OK = { 0.3, 1, 0.3 }
+local GAP_COLOR_LATE = { 1, 0.3, 0.3 }
 
 local SEAL_NAME_PATTERNS = { "^Sceau ", "^Seal of " }
 
@@ -39,6 +51,22 @@ local issecret = issecretvalue or function() return false end
 local AurasAreSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret or function() return false end
 local GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
 local GetAuraDataByIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+local IsEventValid = C_EventUtils and C_EventUtils.IsEventValid
+
+-- RegisterEvent raises an error on an event the client does not know.
+local function RegisterIfValid(frame, event)
+    if IsEventValid and not IsEventValid(event) then return end
+    pcall(frame.RegisterEvent, frame, event)
+end
+
+local function FormatGap(gap)
+    local sign = gap < 0 and "-" or "+"
+    local size = math.abs(gap)
+    if size >= 10 then
+        return string.format("%s%d", sign, math.floor(size))
+    end
+    return string.format("%s%.1f", sign, size)
+end
 
 local function GetSpellNameAndIcon(spellID)
     if C_Spell and C_Spell.GetSpellInfo then
@@ -72,7 +100,7 @@ end
 local Tracker = { key = "paladinSeal", name = "Sceau de paladin" }
 
 -- Settings (db.settings): the tracker's own keys plus those of the timer bar.
-Tracker.defaults = { enabled = true, visibility = "always" }
+Tracker.defaults = { enabled = true, visibility = "always", swingGap = true }
 for key, value in pairs(ns.TimerBarDefaults) do
     Tracker.defaults[key] = value
 end
@@ -84,6 +112,7 @@ Tracker.options = {
         { "always", "Toujours" },
         { "combat", "En combat" },
     } },
+    { type = "toggle", key = "swingGap", label = "Écart avec la prochaine auto-attaque" },
 }
 for _, option in ipairs(ns.TimerBarOptions) do
     table.insert(Tracker.options, option)
@@ -155,7 +184,39 @@ function Tracker:ShowIdle()
     local _, icon = GetSpellNameAndIcon(DEMO_SPELL_ID)
     self.bar:SetIcon(icon)
     self.demo = true
-    self.bar:ShowTimer(DEMO_DURATION, GetTime() + DEMO_DURATION)
+    self.demoStart = GetTime()
+    self.bar:ShowTimer(DEMO_DURATION, self.demoStart + DEMO_DURATION)
+end
+
+local function GapColor(gap)
+    return gap >= 0 and GAP_COLOR_OK or GAP_COLOR_LATE
+end
+
+-- Note and mark of the bar: the gap "+1.2" for the next swing, and a dot for
+-- the one after it. None while no swing is expected (not attacking, out
+-- of range: the expected swing time has passed).
+function Tracker:GetSwingGapNote(expirationTime)
+    if not self.settings.swingGap then return end
+    local now = GetTime()
+    local nextSwing, swingSpeed = self.nextSwing, self.swingSpeed
+    if self.demo then
+        swingSpeed = DEMO_SWING_SPEED
+        local swings = math.floor((now - self.demoStart) / swingSpeed) + 1
+        nextSwing = self.demoStart + swings * swingSpeed
+    end
+    if not nextSwing or nextSwing <= now then return end
+
+    local gap = expirationTime - nextSwing
+    local markColor = swingSpeed and GapColor(gap - swingSpeed)
+    return FormatGap(gap), GapColor(gap), markColor
+end
+
+function Tracker:OnSwing(duration, swingType)
+    if issecret(duration) or issecret(swingType) then return end
+    if swingType ~= nil and swingType ~= MAIN_HAND_SWING then return end
+    if type(duration) ~= "number" or duration <= 0 then return end
+    self.nextSwing = GetTime() + duration
+    self.swingSpeed = duration
 end
 
 -- Full resync from the player's auras. No-op while auras are secret: the bar
@@ -206,6 +267,10 @@ function Tracker:OnEvent(event, ...)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         local _, _, spellID = ...
         self:OnSpellCast(spellID)
+    elseif event == "PLAYER_SWING" then
+        self:OnSwing(...)
+    elseif event == "PLAYER_LEAVE_COMBAT" then
+        self.nextSwing = nil -- auto attack stopped
     elseif event == "PLAYER_REGEN_DISABLED" then
         self.inCombat = true
         self:UpdateVisibility()
@@ -213,6 +278,7 @@ function Tracker:OnEvent(event, ...)
         -- UNIT_AURA, PLAYER_REGEN_ENABLED, PLAYER_ENTERING_WORLD
         if event == "PLAYER_REGEN_ENABLED" then
             self.inCombat = false
+            self.nextSwing = nil
             self:UpdateVisibility()
         end
         self:SyncFromAuras()
@@ -241,6 +307,15 @@ function Tracker:UpdateEvents()
     else
         events:UnregisterAllEvents()
     end
+
+    if self.settings.enabled and self.settings.swingGap then
+        RegisterIfValid(events, "PLAYER_SWING")
+        RegisterIfValid(events, "PLAYER_LEAVE_COMBAT")
+    else
+        pcall(events.UnregisterEvent, events, "PLAYER_SWING")
+        pcall(events.UnregisterEvent, events, "PLAYER_LEAVE_COMBAT")
+        self.nextSwing = nil
+    end
 end
 
 -- Recomputes what the bar should show right now.
@@ -259,7 +334,7 @@ end
 -- Called by the config window after it changed settings[key].
 function Tracker:ApplySettings(key)
     self.bar:ApplySettings()
-    if key == nil or key == "enabled" then
+    if key == nil or key == "enabled" or key == "swingGap" then
         self:UpdateEvents()
         self:Refresh()
     end
@@ -289,6 +364,7 @@ function Tracker:Init(db)
 
     self.bar = ns.CreateTimerBar(self.settings)
     self.bar.onExpire = function() self:ShowIdle() end
+    self.bar.noteFunc = function(expirationTime) return self:GetSwingGapNote(expirationTime) end
     self.bar.onMoved = function() ns.RefreshConfig() end
     self.bar:AttachPosition(db.position)
 

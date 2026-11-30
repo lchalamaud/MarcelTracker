@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Builds the textures shipped in Media/: the retained designs of design/,
-the highlight of unlocked bars and the border of the widgets.
+the highlight of unlocked bars, the border of the widgets, and the chip and
+pip of the swing gap (design/swing.html, variant B).
 
 Pure standard library. Run from the addon root:
     python3 tools/generate_textures.py
@@ -172,6 +173,66 @@ def border(size=32, band=4, chamfer=3.0):
     return size, size, rows
 
 
+def rounded_box_distance(x, y, size, radius):
+    """Signed distance from pixel (x, y) to a size x size rounded square
+    (negative inside)."""
+    half = size / 2
+    qx = abs(x + 0.5 - half) - (half - radius)
+    qy = abs(y + 0.5 - half) - (half - radius)
+    outside = (max(qx, 0) ** 2 + max(qy, 0) ** 2) ** 0.5
+    return outside + min(max(qx, qy), 0) - radius
+
+
+def chip(size=32, radius=8.0, line=1.5):
+    """Dark rounded chip behind the swing gap number, with a faint light inner
+    line. The radius equals a slice (size / 4), so the corner size on screen
+    is the corner radius."""
+    fill, fill_alpha = (10, 4, 8), 0.72
+    line_alpha = 0.12  # white over the fill
+    rows = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            distance = rounded_box_distance(x, y, size, radius)
+            shape = max(0.0, min(1.0, 0.5 - distance))
+            if shape <= 0:
+                row.append((0, 0, 0, 0))
+                continue
+            inner = max(0.0, min(1.0, 0.5 - (distance + line)))
+            white = line_alpha * (shape - inner)
+            # white line composited over the fill
+            alpha = white + fill_alpha * (1 - white)
+            color = tuple(int(round((255 * white + c * fill_alpha * (1 - white)) / alpha)) for c in fill)
+            row.append(color + (int(round(alpha * shape * 255)),))
+        rows.append(row)
+    return size, size, rows
+
+
+def pip(size=32, radius=6.0, ring=2.0, sigma=3.5, glow=0.6):
+    """Small glowing dot of the swing after next: a white disc with a black
+    ring and a soft white glow around, tinted in game with SetVertexColor (the
+    ring stays black). The disc is 2 * radius wide out of `size`."""
+    centre = size / 2
+    rows = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            d = ((x + 0.5 - centre) ** 2 + (y + 0.5 - centre) ** 2) ** 0.5
+            disc = max(0.0, min(1.0, radius + 0.5 - d))
+            body = max(0.0, min(1.0, radius + ring + 0.5 - d))  # disc + ring
+            outside = max(0.0, d - radius - ring)
+            halo = glow * 2.718281828 ** (-0.5 * (outside / sigma) ** 2) * (1 - body)
+            alpha = body + halo
+            if alpha <= 0.002:
+                row.append((0, 0, 0, 0))
+                continue
+            white = (disc + halo) / alpha  # share of white (the rest is the black ring)
+            v = int(round(255 * min(1.0, white)))
+            row.append((v, v, v, int(round(min(1.0, alpha) * 255))))
+        rows.append(row)
+    return size, size, rows
+
+
 def is_power_of_two(n):
     return n > 0 and n & (n - 1) == 0
 
@@ -191,3 +252,8 @@ if __name__ == "__main__":
     width, height, rows = border()
     write_tga(os.path.join("Media", "Border.tga"), width, height, rows)
     print("wrote Media/Border.tga (%dx%d)" % (width, height))
+
+    for name, build in (("Chip", chip), ("Pip", pip)):
+        width, height, rows = build()
+        write_tga(os.path.join("Media", name + ".tga"), width, height, rows)
+        print("wrote Media/%s.tga (%dx%d)" % (name, width, height))
